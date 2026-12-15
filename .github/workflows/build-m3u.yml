@@ -1,0 +1,54 @@
+name: Build CDNLiveTV M3U Playlist (with tokens)
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "scripts/build_m3u.py"
+      - ".github/workflows/build-m3u.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-m3u-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  build-m3u:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install requests
+
+      - name: Generate all.m3u
+        env:
+          CDN_USER: streamsports99
+          CDN_PLAN: vip
+          OUTPUT_FILE: all.m3u
+        run: python scripts/build_m3u.py --output "$OUTPUT_FILE" --workers 8
+
+      - name: Show preview
+        run: head -n 20 all.m3u || true
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add all.m3u
+          if git diff --cached --quiet; then
+            echo "No changes to all.m3u"
+          else
+            git commit -m "chore: update all.m3u ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+            git push
+          fi
